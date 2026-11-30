@@ -1,0 +1,1065 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// No SQLite-only features: enums, Json and DateTime all exist in Postgres too (prd.md section 4).
+// A Canvas "course" is a Section: Krea's Canvas course names carry the section code
+// (DATA202_SIASUG 2024-28_T7_A), so all course content hangs off Section.
+
+// ───────────── 1.1 People and structure ─────────────
+
+enum SiteRoleKind {
+  ADMIN
+  HOD
+}
+
+enum EnrollmentRole {
+  STUDENT
+  TA
+  TEACHER
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  DROPPED
+}
+
+enum ProgramKind {
+  MAJOR
+  MINOR
+  CONCENTRATION
+}
+
+enum CourseTag {
+  R
+  E
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  name         String
+  passwordHash String
+  active       Boolean  @default(true) // false = removed by the admin: cannot log in, history stays
+  createdAt    DateTime @default(now())
+
+  siteRoles     SiteRole[]
+  profile       StudentProfile?
+  enrollments   Enrollment[]
+  submissions   Submission[]
+  leaveRequests LeaveRequest[]
+}
+
+// Site-wide roles. HOD needs a discipline; admin does not.
+model SiteRole {
+  id           Int          @id @default(autoincrement())
+  userId       Int
+  user         User         @relation(fields: [userId], references: [id])
+  kind         SiteRoleKind
+  disciplineId Int?
+  discipline   Discipline?  @relation(fields: [disciplineId], references: [id])
+
+  @@unique([userId, kind, disciplineId])
+}
+
+model Discipline {
+  id   Int    @id @default(autoincrement())
+  code String @unique
+  name String @unique
+
+  siteRoles SiteRole[]
+  programs  Program[]
+  courses   Course[]
+}
+
+model Program {
+  id           Int         @id @default(autoincrement())
+  name         String
+  kind         ProgramKind
+  disciplineId Int?
+  discipline   Discipline? @relation(fields: [disciplineId], references: [id])
+
+  courseTags CourseProgramTag[]
+  students   StudentProgram[]
+
+  @@unique([name, kind])
+}
+
+model StudentProfile {
+  id          Int    @id @default(autoincrement())
+  userId      Int    @unique
+  user        User   @relation(fields: [userId], references: [id])
+  rollNo      String @unique // SIASUG2024-117
+  batchYear   Int // 2024 for batch 2024-28
+  degreeYears Int // 3 or 4
+
+  programs StudentProgram[]
+}
+
+// A student's programs in order: the first one wins when a course fits two (prd.md section 9).
+model StudentProgram {
+  id        Int            @id @default(autoincrement())
+  studentId Int
+  student   StudentProfile @relation(fields: [studentId], references: [id])
+  programId Int
+  program   Program        @relation(fields: [programId], references: [id])
+  position  Int
+
+  @@unique([studentId, programId])
+}
+
+model Term {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique // SIAS AY 2026-27 - Trimester 1 / 4 / 7 / 10 /PhD (6Jul26-18Sep26)
+  startDate DateTime
+  endDate   DateTime
+
+  sections           Section[]
+  registrationWindow RegistrationWindow?
+  overloadUses       OverloadUse[]
+}
+
+model Course {
+  id           Int         @id @default(autoincrement())
+  code         String      @unique // DATA202
+  crossCode    String? // COMP213 when cross-listed as DATA206|COMP213
+  title        String
+  credits      Int
+  disciplineId Int?
+  discipline   Discipline? @relation(fields: [disciplineId], references: [id])
+
+  tags          CourseProgramTag[]
+  sections      Section[]
+  prerequisites Prerequisite[]     @relation("CourseNeeds")
+  requiredBy    Prerequisite[]     @relation("CourseRequired")
+}
+
+model CourseProgramTag {
+  id        Int       @id @default(autoincrement())
+  courseId  Int
+  course    Course    @relation(fields: [courseId], references: [id])
+  programId Int
+  program   Program   @relation(fields: [programId], references: [id])
+  tag       CourseTag
+
+  @@unique([courseId, programId])
+}
+
+model Prerequisite {
+  id         Int    @id @default(autoincrement())
+  courseId   Int
+  course     Course @relation("CourseNeeds", fields: [courseId], references: [id])
+  requiresId Int
+  requires   Course @relation("CourseRequired", fields: [requiresId], references: [id])
+
+  @@unique([courseId, requiresId])
+}
+
+model Section {
+  id           Int     @id @default(autoincrement())
+  courseId     Int
+  course       Course  @relation(fields: [courseId], references: [id])
+  termId       Int
+  term         Term    @relation(fields: [termId], references: [id])
+  code         String  @unique // DATA202_SIASUG 2024-28_T7_A
+  letter       String // A
+  seatLimit    Int     @default(40)
+  published    Boolean @default(true)
+  syllabusHtml String  @default("")
+  homePage     String  @default("activity") // activity | front | modules | assignments | syllabus
+  // Course menu: comma-separated item keys. A teacher can hide items from students and reorder them (intent.md section 6).
+  navHidden    String  @default("outcomes,collaborations")
+  navOrder     String  @default("")
+  // Course Details and Feature Options that rarely matter (time zone, language, visibility, cross-list, feature switches): a JSON object, read through src/lib/course-settings.ts.
+  settingsJson String  @default("{}")
+
+  enrollments      Enrollment[]
+  slots            TimetableSlot[]
+  sessions         ClassSession[]
+  modules          Module[]
+  pages            Page[]
+  assignmentGroups AssignmentGroup[]
+  assignments      Assignment[]
+  quizzes          Quiz[]
+  discussions      Discussion[]
+  announcements    Announcement[]
+  files            File[]
+  folders          Folder[]
+  events           CalendarEvent[]
+  groups           Group[]
+  rubrics          Rubric[]
+  questionBanks    QuestionBank[]
+  marksRule        AttendanceMarksRule?
+  feedbackForm     FeedbackForm?
+
+  @@unique([courseId, termId, letter])
+}
+
+// Current membership. Never deleted; a drop sets status. Every change also lands in EnrollmentChange.
+model Enrollment {
+  id        Int              @id @default(autoincrement())
+  userId    Int
+  user      User             @relation(fields: [userId], references: [id])
+  sectionId Int
+  section   Section          @relation(fields: [sectionId], references: [id])
+  role      EnrollmentRole
+  status    EnrollmentStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+
+  finalGrades FinalGradeEntry[]
+
+  @@unique([userId, sectionId, role])
+  @@index([sectionId])
+}
+
+// Append-only.
+model EnrollmentChange {
+  id           Int      @id @default(autoincrement())
+  enrollmentId Int
+  actorId      Int
+  oldStatus    String?
+  newStatus    String
+  reason       String?
+  createdAt    DateTime @default(now())
+
+  @@index([enrollmentId])
+}
+
+model TimetableSlot {
+  id        Int     @id @default(autoincrement())
+  sectionId Int
+  section   Section @relation(fields: [sectionId], references: [id])
+  dayOfWeek Int // 1 = Monday ... 7 = Sunday
+  startTime String // "09:00"
+  endTime   String // "10:30"
+  room      String
+
+  sessions ClassSession[]
+
+  @@index([sectionId])
+}
+
+// ───────────── 1.2 Canvas content ─────────────
+
+model Module {
+  id                Int       @id @default(autoincrement())
+  sectionId         Int
+  section           Section   @relation(fields: [sectionId], references: [id])
+  name              String
+  position          Int
+  published         Boolean   @default(true)
+  unlockAt          DateTime?
+  requireSequential Boolean   @default(false)
+  prereqIds         String    @default("") // csv of module ids that must be complete first
+
+  items ModuleItem[]
+
+  @@index([sectionId])
+}
+
+model ModuleItem {
+  id          Int     @id @default(autoincrement())
+  moduleId    Int
+  module      Module  @relation(fields: [moduleId], references: [id])
+  position    Int
+  indent      Int     @default(0)
+  type        String // header | page | assignment | quiz | discussion | file | link
+  title       String
+  refId       Int? // id of the page / assignment / ... it points to
+  url         String?
+  published   Boolean @default(true)
+  requirement String? // must_view | must_submit | min_score:<n>
+
+  completions ModuleItemCompletion[]
+}
+
+// A student opened a module item (needed for "must view"). Submitting and scoring are read from the real submissions.
+model ModuleItemCompletion {
+  id       Int        @id @default(autoincrement())
+  itemId   Int
+  item     ModuleItem @relation(fields: [itemId], references: [id])
+  userId   Int
+  viewedAt DateTime   @default(now())
+
+  @@unique([itemId, userId])
+  @@index([userId])
+}
+
+model Page {
+  id         Int       @id @default(autoincrement())
+  sectionId  Int
+  section    Section   @relation(fields: [sectionId], references: [id])
+  slug       String
+  title      String
+  bodyHtml   String    @default("")
+  published  Boolean   @default(true)
+  frontPage  Boolean   @default(false)
+  editableBy String    @default("teachers") // teachers | students | anyone
+  publishAt  DateTime?
+  updatedAt  DateTime  @default(now())
+
+  @@unique([sectionId, slug])
+}
+
+model AssignmentGroup {
+  id        Int     @id @default(autoincrement())
+  sectionId Int
+  section   Section @relation(fields: [sectionId], references: [id])
+  name      String
+  weight    Float   @default(0) // percent; 0 when weights are off
+  dropLowest Int    @default(0) // how many of the lowest scores in this group the total ignores; 0 = off
+  position  Int
+
+  assignments Assignment[]
+}
+
+model Assignment {
+  id               Int              @id @default(autoincrement())
+  sectionId        Int
+  section          Section          @relation(fields: [sectionId], references: [id])
+  groupId          Int?
+  group            AssignmentGroup? @relation(fields: [groupId], references: [id])
+  title            String
+  bodyHtml         String           @default("")
+  points           Float            @default(0)
+  displayGradeAs   String           @default("points")
+  submissionTypes  String           @default("file") // csv: text,url,file,media
+  allowedAttempts  Int? // null = unlimited
+  published        Boolean          @default(false)
+  peerReview       Boolean          @default(false)
+  anonymousGrading Boolean          @default(false)
+  dueAt            DateTime?
+  availableFrom    DateTime?
+  availableUntil   DateTime?
+  createdAt        DateTime         @default(now())
+
+  overrides        AssignmentOverride[]
+  submissions      Submission[]
+  rubricId         Int?
+  rubric           Rubric?              @relation(fields: [rubricId], references: [id])
+  rubricForGrading Boolean              @default(false) // the rubric total sets the score
+
+  @@index([sectionId])
+}
+
+// A different due date for one student or one group of students.
+model AssignmentOverride {
+  id             Int        @id @default(autoincrement())
+  assignmentId   Int
+  assignment     Assignment @relation(fields: [assignmentId], references: [id])
+  userId         Int?
+  groupId        Int?
+  dueAt          DateTime?
+  availableFrom  DateTime?
+  availableUntil DateTime?
+}
+
+model Submission {
+  id           Int        @id @default(autoincrement())
+  assignmentId Int
+  assignment   Assignment @relation(fields: [assignmentId], references: [id])
+  userId       Int
+  user         User       @relation(fields: [userId], references: [id])
+  status       String     @default("unsubmitted") // unsubmitted | submitted | graded
+  excused      Boolean    @default(false)
+  submittedAt  DateTime?
+  createdAt    DateTime   @default(now())
+
+  attempts          SubmissionAttempt[]
+  comments          SubmissionComment[]
+  gradeEntries      GradeEntry[]
+  rubricAssessments RubricAssessment[]
+
+  @@unique([assignmentId, userId])
+  @@index([userId])
+}
+
+model SubmissionAttempt {
+  id            Int        @id @default(autoincrement())
+  submissionId  Int
+  submission    Submission @relation(fields: [submissionId], references: [id])
+  attempt       Int
+  bodyText      String?
+  url           String?
+  fileId        Int?
+  driveFileId   Int? // attached from the Google Drive demo (5.4)
+  similarityPct Int? // fake similarity badge
+  createdAt     DateTime   @default(now())
+
+  @@unique([submissionId, attempt])
+}
+
+model SubmissionComment {
+  id           Int        @id @default(autoincrement())
+  submissionId Int
+  submission   Submission @relation(fields: [submissionId], references: [id])
+  authorId     Int
+  body         String
+  fileId       Int?
+  createdAt    DateTime   @default(now())
+}
+
+// Append-only: the score a grader gave. The current grade is the newest row.
+model GradeEntry {
+  id           Int        @id @default(autoincrement())
+  submissionId Int
+  submission   Submission @relation(fields: [submissionId], references: [id])
+  score        Float?
+  graderId     Int
+  createdAt    DateTime   @default(now())
+
+  @@index([submissionId])
+}
+
+model Rubric {
+  id        Int      @id @default(autoincrement())
+  sectionId Int
+  section   Section  @relation(fields: [sectionId], references: [id])
+  title     String
+  createdAt DateTime @default(now())
+
+  criteria    RubricCriterion[]
+  assignments Assignment[]
+  assessments RubricAssessment[]
+}
+
+model RubricCriterion {
+  id          Int    @id @default(autoincrement())
+  rubricId    Int
+  rubric      Rubric @relation(fields: [rubricId], references: [id])
+  position    Int
+  description String
+  points      Float
+  ratings     Json // [{ points, description }]
+  outcomeId   Int? // a plain number, no relation: deleting an outcome sets this to null in code
+}
+
+// A course-level learning outcome. A rubric criterion can point at one.
+model Outcome {
+  id            Int      @id @default(autoincrement())
+  sectionId     Int
+  title         String
+  description   String   @default("")
+  masteryPoints Float    @default(3)
+  createdAt     DateTime @default(now())
+
+  @@index([sectionId])
+}
+
+model RubricAssessment {
+  id           Int        @id @default(autoincrement())
+  rubricId     Int
+  rubric       Rubric     @relation(fields: [rubricId], references: [id])
+  submissionId Int
+  submission   Submission @relation(fields: [submissionId], references: [id])
+  scores       Json // { criterionId: points }
+  comments     Json? // { criterionId: text }
+  graderId     Int?
+  createdAt    DateTime   @default(now()) // a new row for every change; the newest row wins
+}
+
+model Quiz {
+  id              Int       @id @default(autoincrement())
+  sectionId       Int
+  section         Section   @relation(fields: [sectionId], references: [id])
+  title           String
+  kind            String    @default("classic") // classic | new
+  bodyHtml        String    @default("")
+  points          Float     @default(0)
+  timeLimitMin    Int?
+  allowedAttempts Int       @default(1)
+  published       Boolean   @default(false)
+  dueAt           DateTime?
+  quizType        String    @default("graded") // graded | practice | graded_survey | survey
+  assignmentId    Int? // a graded quiz has an assignment row; SpeedGrader and the gradebook use that
+  shuffleAnswers  Boolean   @default(false)
+  scoringPolicy   String    @default("highest") // highest | latest | average
+  showCorrect     String    @default("after_attempt") // never | after_attempt | after_last
+  oneAtATime      Boolean   @default(false)
+  accessCode      String?
+  availableFrom   DateTime?
+  availableUntil  DateTime?
+
+  questions      QuizQuestion[]
+  attempts       QuizAttempt[]
+  accommodations QuizAccommodation[]
+}
+
+// Moderate: more attempts or more time for one student.
+model QuizAccommodation {
+  id            Int  @id @default(autoincrement())
+  quizId        Int
+  quiz          Quiz @relation(fields: [quizId], references: [id])
+  userId        Int
+  extraAttempts Int  @default(0)
+  extraTimeMin  Int  @default(0)
+
+  @@index([quizId]) // one row per student, kept in code
+}
+
+model QuizQuestion {
+  id       Int           @id @default(autoincrement())
+  quizId   Int?
+  quiz     Quiz?         @relation(fields: [quizId], references: [id])
+  bankId   Int?
+  bank     QuestionBank? @relation(fields: [bankId], references: [id])
+  position Int           @default(0)
+  type     String // multiple_choice | true_false | short_answer | essay | ...
+  points   Float         @default(1)
+  data     Json // prompt, choices, correct answer; shape depends on type
+}
+
+model QuestionBank {
+  id        Int     @id @default(autoincrement())
+  sectionId Int
+  section   Section @relation(fields: [sectionId], references: [id])
+  title     String
+
+  questions QuizQuestion[]
+}
+
+model QuizAttempt {
+  id         Int       @id @default(autoincrement())
+  quizId     Int
+  quiz       Quiz      @relation(fields: [quizId], references: [id])
+  userId     Int
+  attempt    Int
+  answers    Json
+  score      Float?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  drawn      Json? // { groupQuestionId: [bank question ids] } drawn when the attempt started
+  marks      Json? // { questionId: points } typed by a teacher; they win over auto-marking
+  fudge      Float     @default(0) // fudge points added to the score
+
+  @@unique([quizId, userId, attempt])
+}
+
+model Discussion {
+  id             Int       @id @default(autoincrement())
+  sectionId      Int
+  section        Section   @relation(fields: [sectionId], references: [id])
+  title          String
+  bodyHtml       String    @default("")
+  authorId       Int
+  anonymous      String    @default("off") // off | partial | full
+  mustReplyFirst Boolean   @default(false)
+  graded         Boolean   @default(false)
+  allowLiking    Boolean   @default(false)
+  published      Boolean   @default(true)
+  pinned         Boolean   @default(false)
+  closed         Boolean   @default(false) // closed for comments
+  peerReview     Boolean   @default(false) // stored only
+  delayedPostAt  DateTime?
+  lockAt         DateTime?
+  assignmentId   Int? // a graded discussion has an assignment row; SpeedGrader and the gradebook use that
+  createdAt      DateTime  @default(now())
+
+  entries DiscussionEntry[]
+}
+
+model DiscussionEntry {
+  id           Int        @id @default(autoincrement())
+  discussionId Int
+  discussion   Discussion @relation(fields: [discussionId], references: [id])
+  parentId     Int?
+  authorId     Int
+  bodyHtml     String
+  anonymous    Boolean    @default(false) // partial anonymity: the student chose to hide their name
+  deleted      Boolean    @default(false)
+  editedAt     DateTime?
+  fileId       Int?
+  createdAt    DateTime   @default(now())
+
+  likedBy DiscussionLike[]
+  readBy  DiscussionEntryRead[]
+
+  @@index([discussionId])
+}
+
+model DiscussionLike {
+  entryId Int
+  entry   DiscussionEntry @relation(fields: [entryId], references: [id])
+  userId  Int
+
+  @@id([entryId, userId])
+}
+
+model DiscussionEntryRead {
+  entryId Int
+  entry   DiscussionEntry @relation(fields: [entryId], references: [id])
+  userId  Int
+
+  @@id([entryId, userId])
+}
+
+model Announcement {
+  id             Int                 @id @default(autoincrement())
+  sectionId      Int
+  section        Section             @relation(fields: [sectionId], references: [id])
+  title          String
+  bodyHtml       String
+  authorId       Int
+  postAt         DateTime            @default(now()) // delayed posting: shown to students from this time
+  availableUntil DateTime? // hidden from students after this time
+  commentsOn     Boolean             @default(true)
+  createdAt      DateTime            @default(now())
+  reads          AnnouncementRead[]
+  replies        AnnouncementReply[]
+}
+
+// Who has opened which announcement (the unread dots).
+model AnnouncementRead {
+  announcementId Int
+  announcement   Announcement @relation(fields: [announcementId], references: [id])
+  userId         Int
+  readAt         DateTime     @default(now())
+
+  @@id([announcementId, userId])
+}
+
+model AnnouncementReply {
+  id             Int          @id @default(autoincrement())
+  announcementId Int
+  announcement   Announcement @relation(fields: [announcementId], references: [id])
+  userId         Int
+  bodyHtml       String
+  createdAt      DateTime     @default(now())
+
+  @@index([announcementId])
+}
+
+model Folder {
+  id        Int      @id @default(autoincrement())
+  sectionId Int?
+  section   Section? @relation(fields: [sectionId], references: [id])
+  ownerId   Int? // set for a person's own files
+  parentId  Int?
+  name      String
+
+  files File[]
+}
+
+model File {
+  id        Int      @id @default(autoincrement())
+  sectionId Int?
+  section   Section? @relation(fields: [sectionId], references: [id])
+  folderId  Int?
+  folder    Folder?  @relation(fields: [folderId], references: [id])
+  ownerId   Int
+  name      String
+  mime      String
+  size      Int
+  path      String // relative to storage/
+  listed    Boolean  @default(false) // shows on a Files page (a course's, or the owner's own); hand-ins and attachments are not listed
+  hidden    Boolean  @default(false) // staff only: students do not see it on the course Files page
+  createdAt DateTime @default(now())
+}
+
+model CalendarEvent {
+  id        Int       @id @default(autoincrement())
+  sectionId Int?
+  section   Section?  @relation(fields: [sectionId], references: [id])
+  ownerId   Int?
+  title     String
+  details   String    @default("")
+  startsAt  DateTime
+  endsAt    DateTime?
+  location  String?
+  doneAt    DateTime? // a personal task ticked as done (the dashboard To Do)
+}
+
+model Conversation {
+  id        Int      @id @default(autoincrement())
+  subject   String
+  sectionId Int? // the course it is about (Canvas "Course" field)
+  createdAt DateTime @default(now())
+
+  messages Message[]
+  members  ConversationMember[]
+}
+
+// One row per person in a conversation: their own unread / starred / archived / deleted marks.
+model ConversationMember {
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  userId         Int
+  unread         Boolean      @default(false)
+  starred        Boolean      @default(false)
+  archived       Boolean      @default(false)
+  deleted        Boolean      @default(false) // hidden from this person only; the messages stay for the others, and a new reply brings it back
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  authorId       Int
+  recipientIds   String // csv of user ids
+  body           String
+  fileIds        String       @default("") // csv of File ids (attachments)
+  createdAt      DateTime     @default(now())
+}
+
+// In-site only. No email, SMS or push ever leaves the site (intent.md section 4).
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  kind      String // new_assignment | graded | leave_decision | final_grade | feedback_reminder
+  title     String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+model Group {
+  id        Int     @id @default(autoincrement())
+  sectionId Int
+  section   Section @relation(fields: [sectionId], references: [id])
+  name      String
+  memberIds String  @default("") // csv of user ids
+}
+
+// ───────────── 1.3 ERP and exam ─────────────
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+enum LeaveDecision {
+  APPROVED
+  REJECTED
+}
+
+enum ApproverKind {
+  ADMIN
+  PROFESSOR
+}
+
+enum MarksRuleKind {
+  NONE
+  ALL_OR_NOTHING
+  PER_CLASS
+}
+
+enum Trajectory {
+  OUTSTANDING
+  EXCELLENT
+  PROFICIENT
+  DEVELOPING
+  NEEDS_IMPROVEMENT
+}
+
+// One slot on one date. Only sessions on or before the demo "today" count (A7.1).
+model ClassSession {
+  id        Int           @id @default(autoincrement())
+  sectionId Int
+  section   Section       @relation(fields: [sectionId], references: [id])
+  slotId    Int
+  slot      TimetableSlot @relation(fields: [slotId], references: [id])
+  date      DateTime // midnight UTC of the class day
+  startsAt  DateTime
+  endsAt    DateTime
+  room      String
+
+  entries AttendanceEntry[]
+
+  @@unique([slotId, date])
+  @@index([sectionId, date])
+}
+
+model BiometricPunch {
+  id        Int      @id @default(autoincrement())
+  studentId Int
+  punchedAt DateTime
+  device    String // fake machine name, e.g. "NAB-2A Gate 1"
+
+  @@index([studentId, punchedAt])
+}
+
+// Append-only. Manual entries only; the status is worked out by the A7.2 rule.
+model AttendanceEntry {
+  id         Int              @id @default(autoincrement())
+  sessionId  Int
+  session    ClassSession     @relation(fields: [sessionId], references: [id])
+  studentId  Int
+  status     AttendanceStatus
+  markedById Int
+  reason     String?
+  createdAt  DateTime         @default(now())
+
+  @@index([sessionId, studentId])
+}
+
+model LeaveRequest {
+  id        Int      @id @default(autoincrement())
+  studentId Int
+  student   User     @relation(fields: [studentId], references: [id])
+  fromDate  DateTime
+  toDate    DateTime
+  reason    String
+  fileId    Int?
+  createdAt DateTime @default(now())
+
+  approvals LeaveApproval[]
+}
+
+// One row per decision. Approved only when admin and every affected course's professor approve (A7.3).
+model LeaveApproval {
+  id         Int           @id @default(autoincrement())
+  leaveId    Int
+  leave      LeaveRequest  @relation(fields: [leaveId], references: [id])
+  kind       ApproverKind
+  sectionId  Int? // the course a professor approved for; null for admin
+  approverId Int
+  decision   LeaveDecision
+  createdAt  DateTime      @default(now())
+
+  @@unique([leaveId, kind, sectionId])
+}
+
+model AttendanceMarksRule {
+  id           Int           @id @default(autoincrement())
+  sectionId    Int           @unique
+  section      Section       @relation(fields: [sectionId], references: [id])
+  kind         MarksRuleKind @default(NONE)
+  marks        Float? // all_or_nothing: marks X
+  thresholdPct Float? // all_or_nothing: threshold Y
+  perClass     Float? // per_class: marks Z per session
+  cap          Float? // per_class: maximum M
+}
+
+// Append-only. The current final grade is the newest row for the enrolment.
+model FinalGradeEntry {
+  id           Int        @id @default(autoincrement())
+  enrollmentId Int
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id])
+  letter       String // "A+", "A", ... checked against the grade table in code
+  trajectory   Trajectory
+  setById      Int
+  reason       String?
+  createdAt    DateTime   @default(now())
+
+  @@index([enrollmentId])
+}
+
+model RegistrationWindow {
+  id       Int      @id @default(autoincrement())
+  termId   Int      @unique
+  term     Term     @relation(fields: [termId], references: [id])
+  opensAt  DateTime
+  closesAt DateTime
+}
+
+// One row per trimester where a student went above 16 credits (R10.1).
+model OverloadUse {
+  id        Int  @id @default(autoincrement())
+  studentId Int
+  termId    Int
+  term      Term @relation(fields: [termId], references: [id])
+
+  @@unique([studentId, termId])
+}
+
+model FeedbackForm {
+  id        Int       @id @default(autoincrement())
+  sectionId Int       @unique
+  section   Section   @relation(fields: [sectionId], references: [id])
+  opensAt   DateTime?
+
+  responses FeedbackResponse[]
+  submitted FeedbackSubmitted[]
+}
+
+// Anonymous by design: no user id here, and nothing links a row to a person (prd.md section 11).
+model FeedbackResponse {
+  id           Int          @id @default(autoincrement())
+  formId       Int
+  form         FeedbackForm @relation(fields: [formId], references: [id])
+  clarity      Int
+  organisation Int
+  engagement   Int
+  fairness     Int
+  overall      Int
+  comment      String?
+}
+
+// Only "this student has submitted this form", so reminders stop. Never joined to answers.
+model FeedbackSubmitted {
+  id     Int          @id @default(autoincrement())
+  userId Int
+  formId Int
+  form   FeedbackForm @relation(fields: [formId], references: [id])
+
+  @@unique([userId, formId])
+}
+
+// Append-only. Every manual attendance, grade and enrolment change lands here (A7.7, G8.2).
+model ChangeLog {
+  id           Int      @id @default(autoincrement())
+  actorId      Int
+  recordType   String // attendance | grade | final_grade | enrollment
+  targetUserId Int?
+  sectionId    Int?
+  oldValue     String?
+  newValue     String
+  reason       String?
+  createdAt    DateTime @default(now())
+
+  @@index([sectionId, createdAt])
+  @@index([targetUserId])
+}
+
+// Demo clock and other one-row settings (prd.md section 4).
+model DemoSettings {
+  id    Int      @id @default(1)
+  today DateTime
+}
+
+// A star on a course (Courses tray, dashboard cards). One row per person and course.
+model FavoriteCourse {
+  userId    Int
+  sectionId Int
+
+  @@id([userId, sectionId])
+}
+
+// One row per person for the Account pages: profile, turned-off notice kinds, and dashboard card choices (colour, nickname, order).
+model UserPref {
+  userId     Int    @id
+  pronouns   String @default("")
+  bio        String @default("")
+  linksJson  String @default("[]")
+  noticesOff String @default("") // comma list of Notification kinds the person turned off
+  cardsJson  String @default("{}") // { [sectionId]: { color?, nickname? } } plus order; used by the dashboard cards
+}
+
+// An item one person sent to another ("Send To..."). The recipient can preview it, import it into a course they teach, or remove it.
+model SharedItem {
+  id         Int      @id @default(autoincrement())
+  toUserId   Int
+  fromUserId Int
+  sectionId  Int // the course it came from
+  itemId     Int // the ModuleItem
+  itemType   String
+  title      String
+  createdAt  DateTime @default(now())
+
+  @@index([toUserId])
+}
+
+// Posted by admin, shown to everyone on the dashboard while current.
+model GlobalAnnouncement {
+  id        Int       @id @default(autoincrement())
+  authorId  Int
+  title     String
+  body      String
+  postAt    DateTime
+  until     DateTime?
+  createdAt DateTime  @default(now())
+}
+
+// Course tools (tasks.md 5.1-5.3). Plain numbers, no relations, like Outcome.
+// A shared document for some people of one course. Only members see and edit it.
+model Collaboration {
+  id          Int      @id @default(autoincrement())
+  sectionId   Int
+  title       String
+  body        String   @default("")
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@index([sectionId])
+}
+
+model CollaborationMember {
+  collaborationId Int
+  userId          Int
+
+  @@id([collaborationId, userId])
+  @@index([userId])
+}
+
+// A person's own notes for one course. Nobody else can read them.
+model Note {
+  sectionId Int
+  userId    Int
+  body      String   @default("")
+  updatedAt DateTime @default(now())
+
+  @@id([sectionId, userId])
+}
+
+// One chat room per course. Plain text.
+model ChatMessage {
+  id        Int      @id @default(autoincrement())
+  sectionId Int
+  authorId  Int
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([sectionId, id])
+}
+
+// 5.6 BigBlueButton demo: a scheduled live class, and a (made-up) recording of a past one. Plain numbers, no relations.
+model LiveClass {
+  id          Int      @id @default(autoincrement())
+  sectionId   Int
+  title       String
+  startsAt    DateTime
+  minutes     Int      @default(60)
+  createdById Int
+  createdAt   DateTime @default(now())
+
+  @@index([sectionId])
+}
+
+model LiveRecording {
+  id         Int      @id @default(autoincrement())
+  sectionId  Int
+  title      String
+  recordedAt DateTime
+  minutes    Int
+
+  @@index([sectionId])
+}
+
+// 5.4 Google Drive demo: a made-up file. sectionId set = a teacher shared it with that course; otherwise it is in the owner's own Drive.
+model DriveFile {
+  id         Int      @id @default(autoincrement())
+  sectionId  Int?
+  ownerId    Int
+  name       String
+  kind       String // doc | sheet | slides | pdf
+  modifiedAt DateTime
+
+  @@index([ownerId])
+  @@index([sectionId])
+}
+
+// 5.5 Studio: a recording made in the browser. The video itself is a File (storage/). shared = staff made it, so the course may play it.
+model StudioMedia {
+  id        Int      @id @default(autoincrement())
+  sectionId Int
+  ownerId   Int
+  title     String
+  fileId    Int
+  shared    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([sectionId, ownerId])
+  @@index([fileId])
+}

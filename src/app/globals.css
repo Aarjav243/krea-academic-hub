@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+  /* Modern Canvas look (Tailwind: text-ink, bg-soft, border-line, bg-brand, ...) */
+  --ink: #273540;
+  --muted: #66727C;
+  --line: #E3E7EB;
+  --soft: #F5F7FA;
+  --card: #ffffff;
+  --brand: #2B5A9A;
+  --brand-soft: #EAF1FA;
+  --brand-strong: #2B5A9A; /* fills that carry white text */
+  --border: #C7CDD1; /* Canvas table and box borders */
+  --head: #F5F5F5; /* Canvas header rows */
+  --row: #E8EAEC; /* row dividers */
+}
+
+/* Dark mode switch (intent.md section 5): same tokens, dark values. The InstUI theme (kreaDark) covers InstUI parts. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #15181C;
+  --foreground: #E8EBEE;
+  --ink: #E8EBEE;
+  --muted: #A3ACB5;
+  --line: #343A41;
+  --soft: #191C21;
+  --card: #1E2227;
+  --brand: #8DB4EA;
+  --brand-soft: #1D3150;
+  --brand-strong: #2F65AD;
+  --border: #3F464E;
+  --head: #262A30;
+  --row: #2E343A;
+  /* Tailwind's status colours, darkened, so badges and tiles read well on dark cards. */
+  --color-red-50: #3A1D1F; --color-red-200: #6B2A2D; --color-red-700: #F49A93;
+  --color-green-50: #13301F; --color-green-200: #24573A; --color-green-700: #7ED3A2;
+  --color-amber-50: #36290F; --color-amber-200: #6A4E14; --color-amber-800: #F3C46B;
+  --color-blue-200: #2C4A75;
+}
+html[data-theme="dark"] .bg-brand { background-color: var(--brand-strong); }
+html[data-theme="dark"] .border-brand.bg-brand { border-color: var(--brand-strong); }
+/* a gradebook cell with a status colour keeps dark text, whatever the theme */
+html[data-theme="dark"] .k-tagged button, html[data-theme="dark"] .k-tagged button * { color: #1D2125; background: transparent; border-color: #1D2125; }
+/* InstUI draws the other page numbers in a dark blue of its own; lift it so it can be read */
+html[data-theme="dark"] [class*="pagination"] button:not([aria-current]) [class*="baseButton__children"] { color: var(--brand); }
+
+/* High contrast switch: the InstUI theme covers InstUI parts, these cover the rest. */
+html[data-contrast] {
+  --ink: #000;
+  --muted: #2D3B45;
+  --line: #2D3B45;
+  --soft: #fff;
+  --brand: #0B3D7A;
+  --brand-soft: #fff;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-soft: var(--soft);
+  --color-card: var(--card);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --font-sans: Lato, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+/* In the components layer so Tailwind utilities can override them. */
+@layer components {
+  .k-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgb(16 24 40 / 0.05); }
+  .k-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+    color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .k-btn:hover { background: var(--soft); }
+  .k-btn-primary { background: var(--brand-strong); border-color: var(--brand-strong); color: #fff; }
+  .k-btn-primary:hover { background: var(--brand-strong); filter: brightness(1.1); }
+  .k-btn:disabled { opacity: 0.5; cursor: default; }
+  .k-btn:focus-visible, .k-focus:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+}
+
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* Dyslexia-friendly font switch (1.14). InstUI sets its own font, so this has to win. */
+html[data-dyslexia] body,
+html[data-dyslexia] body * {
+  font-family: "OpenDyslexic", sans-serif !important;
+}
+
+/* Teacher-written text (pages, announcements, syllabus): the reset removes heading, list and paragraph spacing, so put it back. */
+.rich-text h1, .rich-text h2, .rich-text h3 { font-weight: 700; margin: 1em 0 0.4em; }
+.rich-text h1 { font-size: 1.6em; } .rich-text h2 { font-size: 1.3em; } .rich-text h3 { font-size: 1.1em; }
+.rich-text p { margin: 0 0 0.8em; }
+.rich-text ul, .rich-text ol { margin: 0 0 0.8em; padding-left: 1.5em; } .rich-text ul { list-style: disc; } .rich-text ol { list-style: decimal; }
+.rich-text a { color: var(--brand); text-decoration: underline; }
+
+/* Print Grades: only the page content, no menus or buttons. */
+@media print {
+  nav, .no-print { display: none !important; }
+}
+
+/* Phone width (task 7.3): course menu goes above the page, side panels stack, wide tables scroll inside themselves. */
+@media (max-width: 767px) {
+  .course-body, .course-page { flex-direction: column !important; align-items: stretch !important; }
+  .course-menu { width: auto !important; padding: 8px 16px !important; }
+  .course-menu ul { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .course-menu li { margin: 0 !important; }
+  .course-content { padding: 16px !important; }
+  .course-page > aside { width: auto !important; }
+  main table { position: relative; min-width: 0 !important; display: block !important; max-width: 100% !important; overflow-x: auto !important; }
+  main .grid > *, main section { min-width: 0; }
+  main select, main input, main label { max-width: 100% !important; }
+}
+
+/* Rail labels: 14px made "Notifications" and "Registration" break mid-word in the 84 px rail. */
+nav[aria-label="Main navigation"] :is(a, button) > div:last-child { font-size: 12px !important; }
