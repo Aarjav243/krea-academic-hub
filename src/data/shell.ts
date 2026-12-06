@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { getActor } from "@/lib/auth";
 import { courseName, tagsOf } from "@/lib/course-name";
@@ -8,8 +9,8 @@ import { remind } from "@/lib/feedback-data";
 import { listNotifications } from "@/lib/home-data";
 import { unreadCount } from "@/lib/inbox-data";
 
-// What the left rail needs: who is signed in, and their courses this term.
-export async function loadShell() {
+// What the left rail needs: who is signed in, and their courses this term. cache: the layout and the dashboard both ask for it in one page view.
+export const loadShell = cache(async () => {
   // public: any signed-in person may see the rail; it returns only their own name and courses
   const actor = await getActor();
   if (!actor) redirect("/login");
@@ -39,4 +40,4 @@ export async function loadShell() {
     isAdmin: can(actor, "announcement.global", {}),
     hasAdminArea: can(actor, "admin.view", {}), // admin or HOD: the rail link opens the admin overview, not just Reports
   };
-}
+});

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button, Checkbox, EmptyState, Heading, KebabMenu, Modal, Pill, ProgressBar, ScreenReaderContent, SimpleSelect, SortableTable, Text, TextInput, useToast } from "./ui";
 import PdfPreview from "./PdfPreview";
 import { createFolderAction, deleteAction, moveAction, renameAction, setHiddenAction, uploadFilesAction } from "@/actions/files";
+import { addUploads } from "@/lib/upload-client";
 import { canMoveFolder, fmtSize, folderPath, previewKind, QUOTA } from "@/lib/files";
 import { fmtDateTime } from "@/lib/format";
 import type { loadFiles } from "@/data/files";
@@ -61,9 +62,8 @@ export default function FilesView({ data }: { data: Data }) {
   const onUpload = async (files: FileList | null) => {
     if (!files?.length) return;
     const form = new FormData();
-    for (const f of files) form.append("file", f);
     if (data.folderId != null) form.set("folder", String(data.folderId));
-    await act(uploadFilesAction(sectionId, form), files.length === 1 ? "File uploaded." : "Files uploaded.");
+    await act(addUploads(form, files).then((s) => s.error ? s : uploadFilesAction(sectionId, form)), files.length === 1 ? "File uploaded." : "Files uploaded.");
     if (upload.current) upload.current.value = "";
   };
   const removeRows = async (list: Row[]) => {

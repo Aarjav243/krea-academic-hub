@@ -68,4 +68,5 @@ test("chat is per course; only people enrolled in it can post; oldest first", as
   await t.postChat({ sectionId: s2, authorId: cy, body: "other room" });
   const rows = await t.listChat(s1);
   expect(rows.map((m) => [m.author, m.body])).toEqual([["ann", "first"], ["teacher", "second"]]);
+  expect((await t.listChat(s1, rows[0].id)).map((m) => m.body)).toEqual(["second"]); // only what came after
 });

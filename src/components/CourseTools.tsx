@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Checkbox, EmptyState, Heading, RichTextEditor, Text, TextInput, useToast } from "./ui";
-import { createCollabAction, postChatAction, saveCollabAction, saveNoteAction } from "@/actions/tools";
+import { createCollabAction, newChatAction, postChatAction,saveCollabAction, saveNoteAction } from "@/actions/tools";
 import { fmtDateTime } from "@/lib/format";
 import { cleanHtml } from "@/lib/sanitize";
 import type { loadChat, loadCollab, loadCollabs, loadNotebook } from "@/data/tools";
@@ -97,14 +97,24 @@ export function NotebookView({ data }: { data: Awaited<ReturnType<typeof loadNot
   );
 }
 
-// 5.3: the course chat room. It reloads every 5 seconds (no live connection; ponytail: add a socket only if a real deployment needs it).
+// 5.3: the course chat room. Every 5 seconds it asks only for new messages, and not while the tab is hidden (no live connection; ponytail: add a socket only if a real deployment needs it).
 export function ChatView({ data }: { data: Awaited<ReturnType<typeof loadChat>> }) {
-  const router = useRouter();
   const toast = useToast();
   const [text, setText] = useState("");
+  const [fetched, setFetched] = useState<typeof data.messages>([]);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { const t = setInterval(() => router.refresh(), 5000); return () => clearInterval(t); }, [router]);
-  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [data.messages.length]);
+  const pageLast = data.messages.at(-1)?.id ?? 0;
+  const messages = [...data.messages, ...fetched.filter((m) => m.id > pageLast)]; // after sending, the page reloads and already has them
+  const lastId = messages.at(-1)?.id ?? 0;
+  useEffect(() => {
+    const t = setInterval(async () => {
+      if (document.hidden) return;
+      const fresh = await newChatAction(data.sectionId, lastId).catch(() => []);
+      if (fresh.length) setFetched((f) => [...f, ...fresh.filter((m) => m.id > (f.at(-1)?.id ?? 0))]);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [data.sectionId, lastId]);
+  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [messages.length]);
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     const r = await postChatAction(data.sectionId, text);
@@ -115,8 +125,8 @@ export function ChatView({ data }: { data: Awaited<ReturnType<typeof loadChat>> 
     <>
       <Heading level="h1" margin="0 0 medium">Chat</Heading>
       <div role="log" aria-label="Chat messages" style={{ ...box, maxWidth: 720, height: 380, overflow: "auto", padding: 12, display: "grid", gap: 8, alignContent: "start" }}>
-        {data.messages.length === 0 && <Text color="secondary">No messages yet.</Text>}
-        {data.messages.map((m) => (
+        {messages.length === 0 && <Text color="secondary">No messages yet.</Text>}
+        {messages.map((m) => (
           <div key={m.id} style={{ justifySelf: m.authorId === data.meId ? "end" : "start", maxWidth: "80%", background: m.authorId === data.meId ? "var(--brand-soft)" : "var(--head)", borderRadius: 8, padding: "6px 10px" }}>
             <Text size="x-small" color="secondary">{m.author} · {fmtDateTime(m.createdAt)}</Text>
             <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Text>{m.body}</Text></div>

@@ -8,4 +8,5 @@ export function proxy(req: NextRequest) {
   return NextResponse.redirect(new URL("/login", req.url));
 }
 
-export const config = { matcher: ["/((?!login(?:/|$)|_next/static|_next/image|favicon.ico).*)"] };
+// /upload is left out: the proxy would hold the whole file in memory. That route checks sign-in itself.
+export const config = { matcher: ["/((?!login(?:/|$)|upload$|_next/static|_next/image|favicon.ico).*)"] };

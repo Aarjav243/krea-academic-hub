@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { authorize, ForbiddenError, sectionTarget } from "@/lib/authorize";
-import { createCollab, postChat, saveCollab, saveNote } from "@/lib/tools-data";
+import { createCollab, listChat, postChat, saveCollab, saveNote } from "@/lib/tools-data";
 
 type Result = { error?: string; id?: number };
 
@@ -30,6 +30,12 @@ export async function saveCollabAction(sectionId: number, id: number, body: stri
 export async function saveNoteAction(sectionId: number, body: string): Promise<Result> {
   const { id: userId } = await authorize("tool.use", await sectionTarget(sectionId));
   return run(sectionId, () => saveNote({ sectionId, userId, body }));
+}
+
+// The chat page asks for new messages every few seconds; this reads only those, not the whole page.
+export async function newChatAction(sectionId: number, afterId: number) {
+  await authorize("course.view", await sectionTarget(sectionId));
+  return listChat(sectionId, Number(afterId) || 0);
 }
 
 export async function postChatAction(sectionId: number, body: string): Promise<Result> {

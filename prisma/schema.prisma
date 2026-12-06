@@ -927,6 +927,15 @@ model DemoSettings {
   today DateTime
 }
 
+// One row per wrong password try, so every copy of the app sees the same lock (src/lib/login-limit.ts).
+model LoginFail {
+  id    Int      @id @default(autoincrement())
+  email String
+  at    DateTime
+
+  @@index([email, at])
+}
+
 // A star on a course (Courses tray, dashboard cards). One row per person and course.
 model FavoriteCourse {
   userId    Int

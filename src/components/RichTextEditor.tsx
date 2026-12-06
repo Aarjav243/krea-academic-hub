@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Video } from "./videoNode";
 import { myStudioAction } from "@/actions/studio";
 import { uploadFilesAction } from "@/actions/files";
+import { addUploads } from "@/lib/upload-client";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
@@ -71,7 +72,8 @@ export default function RichTextEditor({ value, onChange, label, sectionId }: Pr
     if (!doc || sectionId == null) return;
     setDocMsg("Uploading…");
     const form = new FormData();
-    form.append("file", doc);
+    const s = await addUploads(form, [doc]);
+    if (s.error) return setDocMsg(s.error);
     const r = await uploadFilesAction(sectionId, form);
     if (r.error || !r.files?.length) return setDocMsg(r.error ?? "Could not upload.");
     const f = r.files[0];

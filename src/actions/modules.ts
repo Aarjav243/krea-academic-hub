@@ -6,7 +6,7 @@ import {
   copyItemTo, deleteItem, deleteModule, duplicateItem, duplicateModule, indentItem, moveItem, moveModule, saveItem, saveModule, sendItem, setPublished,
   type ItemFields,
 } from "@/lib/modules-data";
-import { MAX_COURSE_FILE, saveUpload } from "@/lib/storage";
+import { MAX_COURSE_FILE, saveUpload, stagedFrom } from "@/lib/storage";
 
 type Result = { error?: string };
 
@@ -76,12 +76,12 @@ export async function copyItemAction(sectionId: number, id: number, toSectionId:
   return run(toSectionId, () => copyItemTo({ sectionId, id, toSectionId, toModuleId, actorId }));
 }
 
-// A teacher adds a file (slides, notes, video, anything up to 200 MB). Form fields: file, title, requirement, indent, published.
+// A teacher adds a file (slides, notes, video, anything up to 200 MB). Form fields: upload (from addUploads), title, requirement, indent, published.
 export async function uploadItemAction(sectionId: number, moduleId: number, form: FormData): Promise<Result> {
   const { id: actorId } = await authorize("content.edit", await sectionTarget(sectionId));
   return run(sectionId, async () => {
-    const upload = form.get("file");
-    if (!(upload instanceof File) || upload.size === 0) throw new Error("Choose a file to upload.");
+    const [upload] = await stagedFrom(form, actorId);
+    if (!upload || upload.size === 0) throw new Error("Choose a file to upload.");
     const file = await saveUpload(upload, actorId, sectionId, MAX_COURSE_FILE, { listed: true, hidden: true }); // on the Files page, but only teachers see it there; students reach it through the module
     await saveItem({
       sectionId, moduleId, actorId,

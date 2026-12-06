@@ -1,9 +1,9 @@
 import { db } from "./db";
-import { MAX_COURSE_FILE, saveUpload } from "./storage";
+import { MAX_COURSE_FILE, saveUpload, type Staged } from "./storage";
 import { validateStudio } from "./studio";
 
 // Saves a recording as a file (not listed on the Files page) plus a Studio row. `shared` = made by staff, so the whole course may play it.
-export async function saveStudio(x: { sectionId: number; ownerId: number; title: string; file: File; shared: boolean }) {
+export async function saveStudio(x: { sectionId: number; ownerId: number; title: string; file: File | Staged; shared: boolean }) {
   const bad = validateStudio({ title: x.title, mime: x.file.type, size: x.file.size });
   if (bad) throw new Error(bad);
   const file = await saveUpload(x.file, x.ownerId, x.sectionId, MAX_COURSE_FILE, { listed: false });

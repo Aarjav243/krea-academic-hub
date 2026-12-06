@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { authorize, ForbiddenError, sectionTarget } from "@/lib/authorize";
 import { db } from "@/lib/db";
 import { checkQuota, createFolder, deleteItem, moveItem, renameItem, setHidden, type Scope } from "@/lib/files-data";
-import { MAX_COURSE_FILE, saveUpload } from "@/lib/storage";
+import { MAX_COURSE_FILE, saveUpload, stagedFrom } from "@/lib/storage";
 
 type Result = { error?: string };
 const MAX_OWN_FILE = 50 * 1024 * 1024; // one file in a person's own Files
@@ -25,13 +25,13 @@ async function run(sectionId: number | null, work: () => Promise<void>): Promise
   return {};
 }
 
-// Form fields: file (one or more), folder (id or empty). Returns the new files (the editor's Document button links to them).
+// Form fields: upload (one or more, from addUploads), folder (id or empty). Returns the new files (the editor's Document button links to them).
 export async function uploadFilesAction(sectionId: number | null, form: FormData): Promise<Result & { files?: { id: number; name: string }[] }> {
   const { id: actorId } = await (sectionId == null ? authorize("files.own") : authorize("content.edit", await sectionTarget(sectionId)));
   const scope = scopeOf(sectionId, actorId);
   const files: { id: number; name: string }[] = [];
   const r = await run(sectionId, async () => {
-    const uploads = form.getAll("file").filter((f): f is File => f instanceof File && f.size > 0);
+    const uploads = (await stagedFrom(form, actorId)).filter((f) => f.size > 0);
     if (!uploads.length) throw new Error("Choose a file to upload.");
     const folder = form.get("folder") ? Number(form.get("folder")) : null;
     if (folder != null && !(await db.folder.findFirst({ where: { id: folder, ...where(scope) } }))) throw new Error("That folder was not found.");

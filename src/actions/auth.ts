@@ -10,13 +10,13 @@ export type LoginState = { error?: string; email?: string };
 
 async function logIn(email: string, password: string, limited = true): Promise<LoginState> {
   const key = email.trim().toLowerCase();
-  if (limited && tooManyFails(key)) return { error: "Too many tries. Wait 10 minutes, then try again." };
+  if (limited && (await tooManyFails(key))) return { error: "Too many tries. Wait 10 minutes, then try again." };
   const id = await checkCredentials(email, password);
   if (id === null) {
-    if (limited) recordFail(key);
+    if (limited) await recordFail(key);
     return { error: "Wrong email or password." };
   }
-  clearFails(key);
+  if (limited) await clearFails(key);
   await startSession(id);
   redirect("/");
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, EmptyState, Heading, Pill, SimpleSelect, Text, TextInput, useToast } from "./ui";
 import { saveStudioAction } from "@/actions/studio";
+import { addUploads } from "@/lib/upload-client";
 import { fmtDateTime } from "@/lib/format";
 import type { loadStudio } from "@/data/studio";
 
@@ -58,11 +59,13 @@ export function StudioView({ data }: { data: Awaited<ReturnType<typeof loadStudi
     e.preventDefault();
     if (!blob.current) return;
     const fd = new FormData();
-    fd.set("file", new File([blob.current], "recording.webm", { type: blob.current.type.split(";")[0] || "video/webm" })); // without the codec details, which do not survive the upload
     fd.set("title", title);
     setBusy(true);
     let r: { error?: string };
-    try { r = await saveStudioAction(data.sectionId, fd); }
+    try {
+      const s = await addUploads(fd, [new File([blob.current], "recording.webm")]); // the server works out the type from the name
+      r = s.error ? s : await saveStudioAction(data.sectionId, fd);
+    }
     catch { r = { error: "Could not save the recording. Try again." }; }
     finally { setBusy(false); }
     if (r.error) return setError(r.error);

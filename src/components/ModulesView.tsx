@@ -10,6 +10,7 @@ import {
 } from "@/actions/modules";
 import { fmtDateTime, fmtShortDate } from "@/lib/format";
 import { requirementsFor, parseRequirement, ITEM_TYPES } from "@/lib/modules";
+import { addUploads } from "@/lib/upload-client";
 import type { loadModuleProgress, loadModules } from "@/data/modules";
 
 type Data = Awaited<ReturnType<typeof loadModules>>;
@@ -266,8 +267,8 @@ function ItemDialog({ data, moduleId, item, onClose }: { data: Data; moduleId: n
       const file = fileRef.current?.files?.[0];
       if (!file) return setError("Choose a file to upload.");
       const form = new FormData();
-      form.set("file", file); form.set("title", title); form.set("indent", String(indent)); form.set("requirement", requirement ?? ""); form.set("published", String(published));
-      return save(uploadItemAction(data.sectionId, moduleId, form), "File added.");
+      form.set("title", title); form.set("indent", String(indent)); form.set("requirement", requirement ?? ""); form.set("published", String(published));
+      return save(addUploads(form, [file]).then((s) => s.error ? s : uploadItemAction(data.sectionId, moduleId, form)), "File added.");
     }
     return save(saveItemAction(data.sectionId, moduleId, item?.id ?? null, fields), "Item saved.");
   };

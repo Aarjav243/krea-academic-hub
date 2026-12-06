@@ -60,9 +60,9 @@ export async function postChat(x: { sectionId: number; authorId: number; body: s
   await db.chatMessage.create({ data: { sectionId: x.sectionId, authorId: x.authorId, body: x.body.trim() } });
 }
 
-// The newest 100 messages, oldest first.
-export async function listChat(sectionId: number) {
-  const rows = await db.chatMessage.findMany({ where: { sectionId }, orderBy: { id: "desc" }, take: 100 });
+// The newest 100 messages, oldest first. With `afterId`, only the ones newer than that (the chat page asks for these every few seconds).
+export async function listChat(sectionId: number, afterId = 0) {
+  const rows = await db.chatMessage.findMany({ where: { sectionId, id: { gt: afterId } }, orderBy: { id: "desc" }, take: 100 });
   const users = await db.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] } }, select: { id: true, name: true } });
   return rows.reverse().map((r) => ({ id: r.id, authorId: r.authorId, author: users.find((u) => u.id === r.authorId)?.name ?? "Former user", body: r.body, createdAt: r.createdAt }));
 }

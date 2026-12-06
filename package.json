@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "start:many": "node --env-file-if-exists=.env scripts/many.mjs",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
@@ -17,6 +18,8 @@
     "rescore-quizzes": "tsx scripts/rescore-quizzes.ts"
   },
   "dependencies": {
+    "@emotion/cache": "^11.14.0",
+    "@emotion/react": "^11.14.0",
     "@fontsource/lato": "^5.3.0",
     "@fontsource/opendyslexic": "^5.3.0",
     "@instructure/ui": "^11.7.7",

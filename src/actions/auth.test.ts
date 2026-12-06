@@ -1,4 +1,12 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { execSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+
+// Wrong tries are counted in the database, so this test gets its own empty one (never prisma/dev.db).
+process.env.DATABASE_URL = `file:${join(mkdtempSync(join(tmpdir(), "krea-auth-")), "test.db").replaceAll("\\", "/")}`;
+beforeAll(() => void execSync("npx prisma db push", { env: process.env, stdio: "pipe" }), 120_000);
 
 const startSession = vi.fn();
 const checkCredentials = vi.fn<(email: string, password: string) => Promise<number | null>>(async () => null);
